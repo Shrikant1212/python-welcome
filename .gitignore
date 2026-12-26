@@ -1,0 +1,12 @@
+# Credentials must never be committed
+.env
+.env.*
+*.pem
+*.key
+*.p12
+credentials*
+*secret*.yaml
+*secret*.yml
+!*secret*example*.yaml
+__pycache__/
+*.pyc

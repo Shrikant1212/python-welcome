@@ -1,0 +1,20 @@
+replicaCount: 2
+
+image:
+  repository: registry.registry.svc.cluster.local:5000/python-welcome
+  tag: "v20261226173832"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+
+welcomeMessage: "Welcome to Shrikant's Kubernetes Lab"
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 256Mi

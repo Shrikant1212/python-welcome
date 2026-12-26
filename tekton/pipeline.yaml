@@ -1,0 +1,54 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: python-welcome-build
+  namespace: ci
+spec:
+  description: Clone, build with Kaniko, push to local registry, update Helm values in Gitea.
+  params:
+    - name: repo-url
+      type: string
+      default: http://gitea.git.svc.cluster.local:3000/labadmin/python-welcome.git
+    - name: image
+      type: string
+      default: registry.registry.svc.cluster.local:5000/python-welcome
+  workspaces:
+    - name: source
+  tasks:
+    - name: clone
+      taskRef:
+        name: python-welcome-clone
+      params:
+        - name: repo-url
+          value: $(params.repo-url)
+      workspaces:
+        - name: source
+          workspace: source
+    - name: build-push
+      runAfter:
+        - clone
+      taskRef:
+        name: python-welcome-build-push
+      params:
+        - name: image
+          value: $(params.image)
+        - name: tag
+          value: $(tasks.clone.results.tag)
+      workspaces:
+        - name: source
+          workspace: source
+    - name: update-values
+      runAfter:
+        - build-push
+      taskRef:
+        name: python-welcome-update-values
+      params:
+        - name: tag
+          value: $(tasks.clone.results.tag)
+      workspaces:
+        - name: source
+          workspace: source
+  results:
+    - name: image-tag
+      description: Image tag built and pushed by this run
+      value: $(tasks.clone.results.tag)

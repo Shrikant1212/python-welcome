@@ -1,0 +1,106 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: python-welcome-clone
+  namespace: ci
+spec:
+  description: Clone python-welcome from local Gitea and generate an image tag.
+  params:
+    - name: repo-url
+      type: string
+      default: http://gitea.git.svc.cluster.local:3000/labadmin/python-welcome.git
+  workspaces:
+    - name: source
+  results:
+    - name: tag
+      description: Unique image tag for this build
+  steps:
+    - name: clone
+      image: alpine/git:2.47.2
+      env:
+        - name: REPO_URL
+          value: $(params.repo-url)
+      script: |
+        #!/bin/sh
+        set -eu
+        cd "$(workspaces.source.path)"
+        rm -rf .git app charts tekton Dockerfile requirements.txt README.md .dockerignore
+        git clone --depth 1 "$REPO_URL" .
+        git log --oneline -1
+        TAG="v$(date +%Y%m%d%H%M%S)"
+        printf '%s' "$TAG" > "$(results.tag.path)"
+        echo "Image tag for this build: $TAG"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: python-welcome-build-push
+  namespace: ci
+spec:
+  description: Build the image with Kaniko and push to the local registry.
+  params:
+    - name: image
+      type: string
+      default: registry.registry.svc.cluster.local:5000/python-welcome
+    - name: tag
+      type: string
+  workspaces:
+    - name: source
+  steps:
+    - name: build-and-push
+      image: gcr.io/kaniko-project/executor:v1.23.2
+      args:
+        - --context=dir://$(workspaces.source.path)
+        - --dockerfile=$(workspaces.source.path)/Dockerfile
+        - --destination=$(params.image):$(params.tag)
+        - --destination=$(params.image):latest
+        - --insecure
+        - --skip-tls-verify
+        - --cache=false
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: python-welcome-update-values
+  namespace: ci
+spec:
+  description: Commit the new image tag into the Helm chart values in Gitea.
+  params:
+    - name: tag
+      type: string
+  workspaces:
+    - name: source
+  steps:
+    - name: update-and-push
+      image: alpine/git:2.47.2
+      env:
+        - name: TAG
+          value: $(params.tag)
+        - name: GITEA_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: gitea-credentials
+              key: username
+        - name: GITEA_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: gitea-credentials
+              key: password
+      script: |
+        #!/bin/sh
+        set -eu
+        cd "$(workspaces.source.path)"
+        git config --global --add safe.directory "$(workspaces.source.path)"
+        sed -i "s/^  tag:.*/  tag: \"$TAG\"/" charts/python-welcome/values.yaml
+        grep -A2 '^image:' charts/python-welcome/values.yaml
+        git config user.name "Tekton CI"
+        git config user.email "tekton@lab.local"
+        git add charts/python-welcome/values.yaml
+        if git diff --cached --quiet; then
+          echo "values.yaml already at tag $TAG, nothing to commit"
+          exit 0
+        fi
+        git commit -m "ci: deploy python-welcome $TAG"
+        git remote set-url origin "http://${GITEA_USERNAME}:${GITEA_PASSWORD}@gitea.git.svc.cluster.local:3000/labadmin/python-welcome.git"
+        git push origin HEAD:main
+        echo "Pushed values update for tag $TAG - Argo CD will roll it out"
