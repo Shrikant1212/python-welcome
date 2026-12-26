@@ -1,3 +1,4 @@
+import html
 import os
 import socket
 
@@ -33,7 +34,7 @@ def index():
 </head>
 <body>
   <div class="card">
-    <h1>{WELCOME_MESSAGE}</h1>
+    <h1>{html.escape(WELCOME_MESSAGE, quote=False)}</h1>
     <p>Sample Python (Flask) app, built by Tekton, deployed by Argo CD.</p>
     <p>Pod: <code>{POD_NAME}</code></p>
     <p>Version: <code>{APP_VERSION}</code></p>
